@@ -9,7 +9,7 @@ include $(TOPDIR)/rules.mk
 
 PKG_NAME:=quickfile
 PKG_VERSION:=2.0.9
-PKG_RELEASE:=6
+PKG_RELEASE:=7
 
 # Upstream ships the backend as a source tarball (Rust + Axum); there is no
 # prebuilt binary for 2.x. This repository compiles that source in CI (see
@@ -64,6 +64,22 @@ define Package/quickfile/install
 	$(INSTALL_DIR) $(1)/etc/init.d $(1)/etc/nginx/conf.d
 	$(INSTALL_BIN) $(CURDIR)/files/quickfile.init $(1)/etc/init.d/quickfile
 	$(INSTALL_CONF) $(CURDIR)/files/quickfile.locations $(1)/etc/nginx/conf.d/quickfile.locations
+endef
+
+# An upgrade replaces /usr/bin/quickfile but the daemon keeps running the old
+# inode, so without a restart the router serves the previous binary until the
+# next reboot. default_postinst only calls "start", which is a no-op for an
+# already-running procd service. This block is appended after default_postinst
+# by include/package-pack.mk (apk-based builds), so a fresh install still goes
+# through enable+start first and the restart here is harmless.
+define Package/quickfile/postinst
+#!/bin/sh
+[ -n "$${IPKG_INSTROOT}" ] || {
+	if pidof quickfile >/dev/null 2>&1 || /etc/init.d/quickfile enabled 2>/dev/null; then
+		/etc/init.d/quickfile restart >/dev/null 2>&1 || true
+	fi
+}
+exit 0
 endef
 
 $(eval $(call RustBinPackage,quickfile))

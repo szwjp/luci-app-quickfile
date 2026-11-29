@@ -228,6 +228,26 @@ default_postinst $0 $@
 exit 0
 POSTINST
 
+# apk replaces /usr/bin/quickfile and never restarts the running process, so
+# without this script an upgrade keeps serving the previous binary until the
+# next reboot (the new file is on disk, the daemon still holds the old inode).
+# Restart only when the service is running or enabled, so a deliberately
+# disabled service stays disabled.
+cat > "$TEMP_DIR/qf-post-upgrade" <<'QFPOSTUP'
+#!/bin/sh
+[ "${IPKG_NO_SCRIPT}" = "1" ] && exit 0
+[ -s ${IPKG_INSTROOT}/lib/functions.sh ] || exit 0
+. ${IPKG_INSTROOT}/lib/functions.sh
+export root="${IPKG_INSTROOT}"
+export pkgname="quickfile"
+[ -n "${IPKG_INSTROOT}" ] && exit 0
+
+if pidof quickfile >/dev/null 2>&1 || /etc/init.d/quickfile enabled 2>/dev/null; then
+	/etc/init.d/quickfile restart >/dev/null 2>&1 || true
+fi
+exit 0
+QFPOSTUP
+
 # On removal the service has to stop, the runtime socket has to go and nginx
 # has to stop routing to it. The location file belongs to this package, but
 # nginx only drops the location on a reload, so the teardown does both.
@@ -269,6 +289,7 @@ function build_apk() { # <pkg_dir> <name> <version> <arch> <desc> <depends> <scr
 		script_args+=(--script "pre-deinstall:$TEMP_DIR/app-pre-deinstall")
 	elif [ "$scripts" == "backend" ]; then
 		script_args+=(--script "post-install:$TEMP_DIR/qf-post-install")
+		script_args+=(--script "post-upgrade:$TEMP_DIR/qf-post-upgrade")
 		script_args+=(--script "pre-deinstall:$TEMP_DIR/qf-pre-deinstall")
 	fi
 

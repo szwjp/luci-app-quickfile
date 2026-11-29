@@ -55,6 +55,7 @@ release 说明里会附上上游源码 sha256、后端二进制 sha256 和编译
 ## 升级与回滚
 
 - 升级：新版本的 post-install 会确保 nginx 的 `_lan` server 仍 include `conf.d/*.locations`，并**无条件 reload nginx** —— 即使配置本来就没变也要 reload，否则新装的 location 文件不会被运行中的 nginx 读到（表现为接口全部 404）。nginx 拒绝新配置时自动回滚。
+- 后端二进制升级后**自动重启**（`quickfile` 包的 post-upgrade）：apk 只替换文件，正在跑的进程仍持有旧 inode，不重启就会继续用旧版本直到下次重启路由器。服务被手动禁用的不会被这条规则重新拉起来。
 - 手工回滚 nginx 配置：
 
 ```sh
@@ -70,5 +71,7 @@ uci import < /root/backup/nginx-uci-<时间戳>.txt
 ## 已知限制
 
 - 未提供非 root 的 ACL，菜单只对 root 可见。
-- 后端以 `-dir /` 运行且带命令终端，权限等同 root。来源限制要自己兜底：实测 ImmortalWrt 25.12.1 + nginx-ssl-util 1.7.7-r2 的 nginx 配置里**没有任何 allow/deny**，包自带的 `/etc/nginx/restrict_locally` 也没有被任何配置 include —— 不存在"stock 模板会替你加上它"这回事。请自行配置 nginx 的来源限制，并让防火墙兜底。
+- 后端以 `-dir /` 运行且带命令终端，权限等同 root。来源限制**取决于你的 nginx 配置，本包不替你保证**：先看清楚 `_lan` 到底 include 了什么 —— `uci get nginx._lan.include`。
+  实测两种都有：ImmortalWrt 25.12.2 默认是 `conf.d/*.locations restrict_locally`（`restrict_locally` 生效，只允许回环与私网），而另一些组合（如 25.12.1 + nginx-ssl-util 1.7.7-r2）的配置里没有任何 allow/deny。
+  没有 `restrict_locally` 就意味着 80/443 上的暴露面全开，请自行加 nginx 来源限制，并让防火墙兜底。
 - 验证状态：**x86_64 的 apk 路径已在实机验证通过**（2026-11-03，ImmortalWrt 25.12.1）。流程为：清干净旧版并确认零残留 → 只跑 release 说明里的原始安装命令全新安装（不做任何手动补救，装完即用）→ 卸载（零残留、日志无报错）→ 再装一次仍一次成功。**https 登录路径也已实机确认可用**（重启后经 https 登录 LuCI，浏览器同时带着旧的 `sysauth_http` 与新的 `sysauth_https`，文件管理器正常打开）。
