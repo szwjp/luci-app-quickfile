@@ -24,7 +24,7 @@ OpenWrt 上的轻量级网页端文件管理器。2.x 后端用 Rust(Axum) 构�
 | 校验 | 包 sha256 钉在 `quickfile/Makefile` 的 `PKG_HASH`，编译前校验 |
 | 编译器 | Rust 1.99.1（版本化 dist 包 + 官方 sha256，CI 里校验） |
 | 目标 | `x86_64-unknown-linux-musl`，静态链接 |
-| 依赖 | 只有一个补丁：把上游 `xz2` 的依赖改成 `features = ["static"]`，把 xz 解压器编进二进制（上游默认链系统 liblzma，在 musl 上跑不起来） |
+| 本地修改 | 两处：① 上游 `xz2` 依赖改成 `features = ["static"]`，把 xz 解压器编进二进制（上游默认链系统 liblzma，在 musl 上跑不起来）；② `quickfile/patches/0001-auth-try-all-session-cookies.patch`，会话 cookie 逐个校验。因此二进制**不与上游源码逐位对应** |
 
 release 说明里会附上上游源码 sha256、后端二进制 sha256 和编译器版本。详见 [构建与跟版](docs/build.md)。
 

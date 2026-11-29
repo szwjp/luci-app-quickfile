@@ -155,10 +155,21 @@ jobs:
         run: |
           set -euo pipefail
           cd "${{ steps.download.outputs.src_dir }}"
-          if ! patch --batch --forward -p1 < "$GITHUB_WORKSPACE/.github/patches/0001-auth-try-all-session-cookies.patch"; then
+          PATCH_FILE="$GITHUB_WORKSPACE/quickfile/patches/0001-auth-try-all-session-cookies.patch"
+          # -F0 disables fuzz: with GNU patch's default fuzz of 2 a drifted
+          # upstream file can still "apply" at the wrong offset, and the build
+          # would ship mispatched code without any error.
+          if ! patch --batch --forward -F0 -p1 < "$PATCH_FILE"; then
             echo "::error::the session cookie patch did not apply; upstream src/auth.rs changed and the patch has to be updated"
             exit 1
           fi
+          # Reject a partially applied patch: reverse-applying the whole patch
+          # against the patched tree only succeeds when every hunk landed.
+          patch --batch -R --dry-run -F0 -p1 < "$PATCH_FILE"
+          # Both markers must be present; one grep alone would pass on a
+          # half-applied patch that still introduced "session_ids".
+          grep -q "session_ids.truncate(8)" src/auth.rs
+          grep -q "saw_invalid" src/auth.rs
           grep -n "session_ids" src/auth.rs
 
       # ring (pulled in by reqwest/rustls), lzma-sys and zstd-sys compile C
@@ -354,6 +365,13 @@ jobs:
             echo "后端由本仓库的 CI 从上游 Apache-2.0 源码工程"
             echo "（https://git.cooluc.com/sbwml/quickfile）编译，静态链接，"
             echo "许可证与来源说明随包安装在 \`/usr/share/licenses/quickfile/\`。"
+            echo
+            echo "编译时对上游源码做了两处本地修改，因此二进制不与上游源码逐位对应："
+            echo
+            echo "1. xz2 依赖改为 features = [\"static\"]，把 xz 解压器编进二进制（musl 上没有系统 liblzma）；"
+            echo "2. 应用 quickfile/patches/0001-auth-try-all-session-cookies.patch，会话 cookie 逐个校验。"
+            echo
+            echo "详细说明见仓库的 docs/build.md。"
             echo
             echo "## SHA-256"
             echo

@@ -13,12 +13,17 @@
      （`rust-<版本>-x86_64-unknown-linux-gnu.tar.xz` 与
      `rust-std-<版本>-x86_64-unknown-linux-musl.tar.xz`），两者都是不可变文件并附带官方
      SHA-256，CI 里逐个校验。版本钉在 workflow 的 `RUST_VERSION`；
-   - 打一个补丁：上游 `Cargo.toml` 里 `xz2 = { version = "0.1", default-features = false }`
+   - 打第一个补丁：上游 `Cargo.toml` 里 `xz2 = { version = "0.1", default-features = false }`
      改成 `xz2 = { version = "0.1", features = ["static"] }`。上游这么写等于没关掉任何东西
      （xz2 没有默认 feature），于是 lzma-sys 不带 `static` feature 去链系统 liblzma；
      在 musl 目标上这个库不存在，编出来的二进制在 OpenWrt 上跑不起来。补丁把 xz 解压器
      编进二进制，顺便让产物完全静态。补丁前后的内容都会被 grep 校验，上游改了写法就
      直接报错，不会静默跳过；
+   - 打第二个补丁：`quickfile/patches/0001-auth-try-all-session-cookies.patch`，把后端
+     "只校验它找到的第一个会话 cookie"改成"逐个校验全部候选"。它用 `patch -F0` 应用
+     （**不允许 fuzz**：上游行号或上下文一变就报错，而不是在错误位置照样"成功"），应用
+     后再反向 dry-run 一次，确认整个补丁都落地了；最后用两条 grep 分别确认新增的去重/
+     截断逻辑和错误分类逻辑都在。
    - `cargo build --release --locked --target x86_64-unknown-linux-musl`。`--locked` 保证
      `Cargo.lock` 不被改动（依赖版本因此固定）；前端产物已经打包在上游源码的 `public/`
      里，不需要 Node/Vite；
@@ -34,6 +39,10 @@
 版本号唯一真相源是 `luci-app-quickfile/Makefile` 的 `PKG_VERSION` / `PKG_RELEASE`，
 `quickfile/Makefile` 的 `PKG_VERSION` 必须与之相同（不一致直接失败）。
 
+`quickfile/patches/` 下的补丁不只在 CI 生效：在 OpenWrt 树里构建时，`Build/Patch` 会自动
+应用 `$(CURDIR)/patches`（`PATCH_DIR` 的默认值），所以 in-tree 编出来的 `2.0.9-r5` 与发布
+包的鉴权行为一致，差别只剩 liblzma 是链接系统库（in-tree）还是编进二进制（CI）。
+
 ### 为什么后端要专门编译
 
 上游 2.x 只发源码包（`quickfile-src-<版本>.tar.xz`），仓库里没有 CI、没有 release，
@@ -44,8 +53,8 @@
 
 - **包**是时间戳可复现的：`SOURCE_DATE_EPOCH` 取**最后一次改动打包内容**的提交时间
   （打包内容 = `quickfile/`、`luci-app-quickfile/`、仓库根 `LICENSE`、`.github/build-pkg.sh`；
-  workflow 本身不算，它只决定怎么发布）。所以只改 README/CI 的提交不会改变产物，同一
-  打包内容重跑得到的 apk 逐字节相同。
+  workflow 本身不算，它只决定怎么发布）。后端补丁放在 `quickfile/patches/` 下，因此也在
+  这份打包内容里：改补丁会改变时间戳，改 README 不会。同一打包内容重跑得到的 apk 逐字节相同。
 - **后端二进制不是逐字节可复现的**：Rust 默认不保证 bit-reproducible，每次编译出的
   二进制可能不同。因此 release 说明里必须写清二进制 sha256；同一版本的 release 重新
   构建会换掉这个 sha256。

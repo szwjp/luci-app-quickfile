@@ -1,4 +1,5 @@
-Try every session cookie instead of only the first one
+Try every session cookie instead of only the first one, and classify
+verification errors correctly
 
 The upstream backend picks the first LuCI session cookie it finds
 ("sysauth_http", then "sysauth_https", then "sysauth") and validates only
@@ -9,12 +10,16 @@ the valid session and the backend answers every request with
 invalid_session ("LuCI 登录状态无效或已过期") even though a valid session
 is present.
 
-The patch collects every candidate session id and tries them until rpcd
-accepts one.
+The patch collects every candidate session id, deduplicates and caps the
+list (an unauthenticated client can otherwise send an unbounded number of
+"sysauth=..." cookies, each costing one rpcd round trip), and tries them
+until rpcd accepts one. A definitive "invalid" answer now outranks a
+transport error, so an expired session is still reported as 401 instead of
+500 when one of the other candidates failed to check.
 
 --- a/src/auth.rs
 +++ b/src/auth.rs
-@@ -218,44 +218,42 @@
+@@ -218,44 +218,50 @@
      }
  
      let headers = req.headers();
@@ -75,44 +80,55 @@ accepts one.
 +        session_ids.push(v.to_string());
      }
  
++    // A browser sends at most one cookie per name, but an unauthenticated
++    // client can send an unbounded number of "sysauth=..." cookies, each
++    // costing an rpcd round trip: dedupe, then keep a small cap. Order no
++    // longer matters because every candidate is tried.
++    session_ids.sort_unstable();
++    session_ids.dedup();
++    session_ids.truncate(8);
++
 -    if session_id.is_empty() {
 +    if session_ids.is_empty() {
          return Some(write_auth_error(
              StatusCode::UNAUTHORIZED,
              "missing_session",
-@@ -263,17 +261,26 @@
+@@ -263,17 +269,30 @@
          ));
      }
  
 -    match validate_luci_session(&session_id) {
 -        Err(e) => Some(write_auth_error(
 +    // Try every candidate: the first one that rpcd accepts wins.
++    let mut saw_invalid = false;
 +    let mut check_error = None;
 +    for session_id in &session_ids {
 +        match validate_luci_session(session_id) {
 +            Ok(true) => return None,
-+            Ok(false) => {}
++            Ok(false) => saw_invalid = true,
 +            Err(e) => check_error = Some(e),
 +        }
 +    }
-+    if let Some(e) = check_error {
-+        return Some(write_auth_error(
++
++    // A transport error only wins when no candidate was definitively
++    // invalid: the caller must be told to log in again, not that the
++    // verification itself broke.
++    match (saw_invalid, check_error) {
++        (false, Some(e)) => Some(write_auth_error(
              StatusCode::INTERNAL_SERVER_ERROR,
              "session_check_failed",
              &format!("Session verification failed: {e}"),
--        )),
+         )),
 -        Ok(false) => Some(write_auth_error(
 -            StatusCode::UNAUTHORIZED,
 -            "invalid_session",
 -            "Invalid or expired session token.",
 -        )),
 -        Ok(true) => None,
-+        ));
++        _ => Some(write_auth_error(
++            StatusCode::UNAUTHORIZED,
++            "invalid_session",
++            "Invalid or expired session token.",
++        )),
      }
-+
-+    Some(write_auth_error(
-+        StatusCode::UNAUTHORIZED,
-+        "invalid_session",
-+        "Invalid or expired session token.",
-+    ))
  }

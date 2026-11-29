@@ -9,12 +9,15 @@ include $(TOPDIR)/rules.mk
 
 PKG_NAME:=quickfile
 PKG_VERSION:=2.0.9
-PKG_RELEASE:=5
+PKG_RELEASE:=6
 
 # Upstream ships the backend as a source tarball (Rust + Axum); there is no
 # prebuilt binary for 2.x. This repository compiles that source in CI (see
-# .github/workflows/build.yml) and packages the result, so the published
-# package always corresponds to the upstream source at the pinned hash.
+# .github/workflows/build.yml) and packages the result. The compiled tree is
+# not pristine upstream: two local modifications are applied (xz2 switched to
+# its "static" feature, and quickfile/patches/0001-auth-try-all-session-cookies),
+# so the binary does not correspond bit for bit to the source at the pinned
+# hash. Both modifications are listed in docs/build.md and the release notes.
 #
 # The upstream tarball is verified twice: the hash below is checked by the CI
 # build before the source is unpacked, and the compiled binary's sha256 is
